@@ -72,6 +72,29 @@
   .row.on .dot::after { content: "✓"; }
   .row .name { flex: 1; }
   .row .del { color: var(--danger); font-size: 22px; padding: 0 4px; background: none; border: 0; }
+  .row.shop { padding: 0; flex-wrap: wrap; }
+  .rowmain {
+    flex: 1; min-width: 0; display: flex; align-items: center; padding: 13px 0 13px 14px;
+    background: none; border: 0; color: inherit; font: inherit; text-align: left;
+  }
+  .rowmain .txt { display: flex; flex-direction: column; min-width: 0; }
+  .rowmain .sub { color: var(--muted); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+  .notebtn {
+    flex: none; width: 52px; align-self: stretch; display: flex; align-items: center; justify-content: center;
+    background: none; border: 0; color: var(--muted);
+  }
+  .notebtn svg { fill: none; stroke: currentColor; }
+  .notebtn.has { color: var(--accent); }
+  .notebtn.has svg { fill: var(--accent-soft); }
+  .noteedit { flex-basis: 100%; min-width: 0; display: flex; gap: 8px; padding: 0 14px 12px; }
+  .noteedit input {
+    flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 9px 11px;
+    border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  .noteedit button {
+    flex: none; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--card); color: var(--danger); font: inherit; font-size: 15px;
+  }
   .empty { text-align: center; color: var(--muted); margin: 60px 20px; }
   .empty b { display: block; font-size: 22px; margin-bottom: 6px; color: var(--text); }
   .hint { text-align: center; color: var(--muted); font-size: 14px; margin: 18px 0 0; }
@@ -296,7 +319,7 @@ const DEFAULT = [
   }
 ];
 
-let state, tab = "items", edit = false;
+let state, tab = "items", edit = false, openNote = null;
 
 function load() {
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
@@ -351,7 +374,13 @@ function render() {
         if (!open.length) return;
         html += `<section><h2><span>${esc(c.name)}</span></h2><div class="list">`;
         open.forEach(x => {
-          html += `<button class="row" data-tog="${ci}:${x.ii}"><span class="dot"></span><span class="name">${esc(x.it.n)}</span></button>`;
+          const key = `${ci}:${x.ii}`, note = x.it.note || "";
+          html += `<div class="row shop"><button class="rowmain" data-tog="${key}"><span class="dot"></span><span class="txt"><span class="name">${esc(x.it.n)}</span>${note ? `<span class="sub">${esc(note)}</span>` : ""}</span></button>`
+            + `<button class="notebtn ${note ? "has" : ""}" data-note="${key}" aria-label="Bemerkung"><svg viewBox="0 0 24 24" width="22" height="22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 20l1-5.2A8 8 0 1 1 21 12z"/></svg></button>`;
+          if (openNote === key) {
+            html += `<div class="noteedit"><input id="noteInput" type="text" value="${esc(note)}" placeholder="Bemerkung" maxlength="200" enterkeyhint="done" autocomplete="off"><button data-notedel="${key}">Löschen</button></div>`;
+          }
+          html += `</div>`;
         });
         html += `</div></section>`;
       });
@@ -364,10 +393,10 @@ function render() {
 document.addEventListener("click", e => {
   const t = e.target.closest("button");
   if (!t) return;
-  if (t.id === "tabItems") { tab = "items"; render(); return; }
-  if (t.id === "tabShop") { tab = "shop"; edit = false; render(); return; }
+  if (t.id === "tabItems") { tab = "items"; openNote = null; render(); return; }
+  if (t.id === "tabShop") { tab = "shop"; edit = false; openNote = null; render(); return; }
   if (t.id === "editBtn") { edit = !edit; render(); return; }
-  if (t.id === "tabCats") { tab = "cats"; render(); $("main").scrollTop = 0; return; }
+  if (t.id === "tabCats") { tab = "cats"; openNote = null; render(); $("main").scrollTop = 0; return; }
   if (t.dataset.jump !== undefined) {
     tab = "items"; render();
     const sec = $("cat-" + t.dataset.jump);
@@ -378,6 +407,17 @@ document.addEventListener("click", e => {
     const [c, i] = t.dataset.tog.split(":").map(Number);
     state.cats[c].items[i].on = !state.cats[c].items[i].on;
     save(); render(); return;
+  }
+  if (t.dataset.note) {
+    openNote = (openNote === t.dataset.note) ? null : t.dataset.note;
+    render();
+    const inp = $("noteInput"); if (inp) inp.focus();
+    return;
+  }
+  if (t.dataset.notedel) {
+    const [c, i] = t.dataset.notedel.split(":").map(Number);
+    delete state.cats[c].items[i].note;
+    openNote = null; save(); render(); return;
   }
   if (t.dataset.add !== undefined) {
     const name = (prompt("Neuer Artikel in „" + state.cats[t.dataset.add].name + "“:") || "").trim();
@@ -412,7 +452,7 @@ document.addEventListener("click", e => {
         if (typeof c.name !== "string" || !Array.isArray(c.items)) throw 0;
         return { name: c.name, items: c.items.map(i => {
           if (typeof i.n !== "string") throw 0;
-          return { n: i.n, on: !!i.on };
+          return typeof i.note === "string" && i.note ? { n: i.n, on: !!i.on, note: i.note } : { n: i.n, on: !!i.on };
         }) };
       });
     } catch (e) {
@@ -424,6 +464,17 @@ document.addEventListener("click", e => {
       state = { cats }; save(); render();
     }
   }
+});
+
+document.addEventListener("input", e => {
+  if (e.target.id !== "noteInput" || !openNote) return;
+  const [c, i] = openNote.split(":").map(Number);
+  const v = e.target.value.trim();
+  if (v) state.cats[c].items[i].note = v; else delete state.cats[c].items[i].note;
+  save();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.id === "noteInput" && e.key === "Enter") { e.preventDefault(); openNote = null; render(); }
 });
 
 load(); render();
